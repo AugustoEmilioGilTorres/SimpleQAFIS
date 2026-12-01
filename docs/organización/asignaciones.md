@@ -8,5 +8,3 @@ Erick
 ## BUILD
 Argel<br>
 Augusto
-## FECHA LIMITE ACTUAL
-2026/10/03 a las 11:59pm
