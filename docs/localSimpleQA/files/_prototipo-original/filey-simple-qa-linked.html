@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FILEY · Simple QA</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css"></head><body>
+<div id="app"></div>
+<footer><div class="w"><span>Demo semifuncional · los datos se guardan solo en este navegador.</span><label><input type="checkbox" id="net">Simular un fallo de red en la próxima acción</label><a onclick="reset()">Restablecer datos de demo</a></div></footer>
+<div id="toast"></div>
+<script>
+const K='filey-simple-qa',$=s=>document.querySelector(s);
+const DEF=['Abre fileyapp en una ventana nueva.','Ve al apartado correspondiente.','Realiza la acción indicada en la prueba.','Verifica que el resultado sea el esperado.','Confirma que no aparezcan errores en consola.'];
+function seed(){const T=(id,name,tag,n,gh,steps)=>({id,name,tag,n,gh,steps});
+return{tags:['Eventos','Stands','Dios es grande','Perfil','Administración'],
+users:{dev:{n:'Sofía Ramírez',p:'dev123',t:'DEV'},ana:{n:'Ana Torres',p:'ana123',t:'TESTER',g:['Eventos','Stands']},carlos:{n:'Carlos Méndez',p:'carlos123',t:'TESTER',g:['Dios es grande','Perfil']},luis:{n:'Luis Ortega',p:'luis123',t:'TESTER',g:[]},invitado:{n:'Invitado',p:'invitado123'}},
+sectors:[
+{id:1,name:'Eventos',tag:'Eventos',d:'Registro e información sobre los eventos de la FILEY',tests:[T(1,'Crear solicitud de evento','Eventos',4),T(2,'Modificar solicitud de evento','Eventos',4,1,['Abre fileyapp/eventos en una ventana nueva.','Vaya al apartado “solicitudes”','Elija una solicitud creada y presione el botón “Modificar”','Modificar solicitud y guardar cambios']),T(3,'Revisar estado de la solicitud','Eventos',4)]},
+{id:2,name:'Stands',tag:'Stands',d:'Información, registro y pagos de los Stands que se encontrarán en la FILEY',tests:[T(4,'Añadir stand al carrito','Stands',4,1),T(5,'Cambiar cantidad y eliminar','Stands',4),T(6,'Realizar pago de stand','Stands',3)]},
+{id:3,name:'Venta ilicita',tag:'Dios es grande',d:'Pruebas de venta ilícita',tests:[T(7,'Venta ilicita de animales exóticos','Dios es grande',4,1),T(8,'Invadir marte','Dios es grande',4)]},
+{id:4,name:'Perfil de usuario',tag:'Perfil',d:'Datos y foto del usuario',tests:[T(9,'Editar datos personales','Perfil',3),T(10,'Cambiar foto de perfil','Perfil',3)]},
+{id:5,name:'Panel de administración',tag:'Administración',d:'Herramientas internas',tests:[]}],
+runs:[{u:'ana',t:3,s:'ok',d:'2026-10-26T16:05'},{u:'ana',t:2,s:'fail',d:'2026-10-27T09:18'},{u:'ana',t:4,s:'issue',d:'2026-10-27T09:15'},{u:'carlos',t:6,s:'issue',d:'2026-10-27T10:39'},{u:'carlos',t:9,s:'issue',d:'2026-10-27T17:12'}],
+issues:[{id:209,imp:'Crítica',title:'La página se queda en blanco al agregar al carrito',test:'Añadir producto al carrito',step:2,foto:1,what:'Al pulsar «Agregar al carrito» la ficha se pone en blanco. En consola aparece un TypeError en cart.js.',exp:'El producto se agrega y el contador sube a 1.',u:'Ana Torres',d:'2026-10-27T09:15',br:'Firefox 131 · macOS'},
+{id:212,imp:'Alta',title:'El mensaje de pago rechazado no aparece',test:'Pago rechazado',step:4,foto:1,what:'Tras confirmar con la tarjeta de fondos insuficientes, el botón se queda girando y no se muestra ningún mensaje.',exp:'Un aviso de pago rechazado y el carrito intacto.',u:'Carlos Méndez',d:'2026-10-27T10:39',br:'Chrome 130 · Windows'},
+{id:213,imp:'Baja',title:'Texto del botón «Guardar» cortado en móvil',test:'Editar datos personales',step:2,what:'En pantallas de 375 px el botón muestra «Guar…».',exp:'El texto completo cabe en el botón.',u:'Carlos Méndez',d:'2026-10-27T17:12',br:'Safari 18 · iOS'}],
+nid:300,iid:214}}
+let D;try{D=JSON.parse(localStorage.getItem(K))}catch(e){}if(!D)D=seed();
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(D))}catch(e){}};
+let S={v:'login'},U=null;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fd=i=>new Date(i).toLocaleString('es-MX',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\./g,'').replace(' de ',' ').replace(' de ',' ');
+const ST_={ok:['Completada','g'],issue:['Completada con issue','o'],fail:['No completada','r']};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2600)};
+const act=fn=>{if($('#net').checked){$('#net').checked=false;toast('Error de red simulado. Inténtalo de nuevo.');return}fn();save();render()};
+const T=id=>{for(const s of D.sectors)for(const t of s.tests)if(t.id==id)return Object.assign({},t,{sec:s})};
+const stp=t=>t.steps||DEF.slice(0,t.n);
+const vt=s=>s.tests.filter(t=>U.t=='DEV'||U.g.includes(t.tag));
+const myRuns=()=>D.runs.filter(r=>r.u==U.id).sort((a,b)=>b.d.localeCompare(a.d));
+const lastRun=id=>myRuns().find(r=>r.t==id);
+const br=()=>{const u=navigator.userAgent;const b=/Firefox\/(\d+)/.exec(u)||/Edg\/(\d+)/.exec(u)||/Chrome\/(\d+)/.exec(u)||/Version\/(\d+).*Safari/.exec(u);const n=/Firefox/.test(u)?'Firefox':/Edg/.test(u)?'Edge':/Chrome/.test(u)?'Chrome':/Safari/.test(u)?'Safari':'Navegador';const o=/Mac/.test(u)?'macOS':/Windows/.test(u)?'Windows':/Android/.test(u)?'Android':/iPhone|iPad/.test(u)?'iOS':'Linux';return n+' '+(b?b[1]:'')+' · '+o};
+function go(v,x){if(S.v=='run'&&S.k>0){D.runs.push({u:U.id,t:S.t,s:'fail',d:new Date().toISOString()});save()}Object.assign(S,{v},x);render();scrollTo(0,0)}
+const sv=v=>{S.v=v;render();scrollTo(0,0)};
+function out(){U=null;S={v:'login'};render()}
+function reset(){act(()=>{D=seed();U=null;S={v:'login'}});toast('Datos de demo restablecidos')}
+
+const nav=a=>{const dev=U.t=='DEV',L=dev?[['sectors','Pruebas'],['track','Seguimiento'],['issues','Issues'],['admin','Administración']]:[['sectors','Pruebas'],['hist','Realizadas']];
+return`<header><div class="w"><b class="logo">FILEY</b><nav>${L.map(([k,n])=>`<a class="${k==a?'on':''}" onclick="go('${k}')">${n}</a>`).join('')}</nav><span class="me">${esc(U.n)} <b class="tag ${dev?'dev':'tst'}">${U.t}</b><a onclick="out()">Cerrar sesión</a></span></div></header>`};
+const sub=(t,b)=>`<div class="sub"><div class="w">${b?`<a onclick="${b[0]}">‹ ${b[1]}</a>`:''}<b>${esc(t)}</b></div></div>`;
+const hero=(k,t,p,c)=>`<div class="hero ${c?'c':''}"><div class="w"><small>${k}</small><h1>${t}</h1>${p?`<p>${p}</p>`:''}</div></div>`;
+const legend='<div class="leg"><span><i style="background:var(--g)"></i>Completada</span><span><i style="background:var(--o)"></i>Completada con issue</span><span><i style="background:var(--r)"></i>No completada</span></div>';
+const col={ok:'g',issue:'o',fail:'r'};
+
+const V={
+sectors(){const vs=D.sectors.filter(s=>U.t=='DEV'||U.g.includes(s.tag)),mr=myRuns(),dn=new Set(mr.map(r=>r.t));
+const cards=vs.map(s=>{const ts=vt(s),d=ts.filter(t=>dn.has(t.id)).length;return`<div class="card"><small>${esc(s.tag)}</small><h3>${esc(s.name)}</h3><p>${esc(s.d)}</p><div class="foot"><span class="big">${ts.length}</span><span>pruebas<br><i>${d} realizada${d==1?'':'s'}</i></span><a onclick="go('sector',{s:${s.id}})">Entrar ›</a></div></div>`}).join('');
+const hist=U.t=='TESTER'?`<div class="card"><small class="o">Historial</small><h3>Pruebas realizadas</h3><p>Tu historial con el resultado de cada prueba.</p><div class="dots">${[...new Set(mr.map(r=>r.s))].map(s=>`<i style="background:var(--${col[s]})"></i>`).join('')}</div><div class="foot"><span class="big">${mr.length}</span><span>realizadas</span><a onclick="go('hist')">Ver ›</a></div></div>`:'';
+return hero(`Hola, ${esc(U.n.split(' ')[0])}`,'Elige un sector.',U.t=='DEV'?'Ves todos los sectores.':U.g.length?`Ves los sectores de tus tags: ${esc(U.g.join(', '))}.`:'Aún no tienes sectores asignados.',1)+`<main><div class="w"><div class="grid">${cards}${hist}</div></div></main>`},
+sector(){const s=D.sectors.find(x=>x.id==S.s),ts=vt(s);
+const rows=ts.map(t=>{const r=lastRun(t.id);return`<div class="row ${r?r.s:''}"><div class="x"><b>${esc(t.name)}</b><div class="s">${stp(t).length} pasos${r?' · '+fd(r.d):''}${t.gh?' · creada desde GitHub':''}</div></div>${r?`<span class="lab ${col[r.s]}">${ST_[r.s][0]}</span>`:'<span class="s">Pendiente</span>'}<a onclick="start(${t.id})">${r?'Repetir':'Empezar'} ›</a></div>`}).join('');
+return sub(s.name,["go('sectors')",'Sectores'])+hero(`${ts.length} pruebas`,esc(s.name),`Pruebas de ${esc(s.name)}, actualmente tiene: ${ts.length} pruebas disponibles`)+`<main><div class="w"><div class="list">${rows||'<div class="empty">Sin pruebas todavía.</div>'}</div>${legend}</div></main>`},
+run(){const t=T(S.t),st=stp(t),n=st.length,k=S.k;
+const rows=st.map((x,i)=>{const d=i<k,c=i==k;return`<div class="row ${c||d?'':'off'}"><span class="step ${d?'done':c?'cur':''}">${d?'✓':i+1}</span><div class="x"><b>${esc(x)}</b>${i>k?'<div class="s">Se habilita al completar el paso anterior</div>':''}</div><button class="btn ol sm" ${i>k?'disabled':''} onclick="sv('rep')">Reportar issue</button><button class="btn sm" ${c?'':'disabled'} onclick="${c?'complete()':''}">${d?'Completado':'Completar'}</button></div>`}).join('');
+return sub(t.name,[`go('sector',{s:${t.sec.id}})`,t.sec.name])+hero(`${esc(t.sec.name)} · Paso ${k+1} de ${n}`,esc(t.name),'')+`<main><div class="w"><div class="pb" style="margin:-20px 0 24px"><i style="width:${k/n*100}%"></i></div><div class="list">${rows}</div></div></main>`},
+done(){const f=S.flag;return hero(`<span class="${f?'o':'g'}">${f?'Completada con issue':'Completada'}</span>`,'Prueba completada.',f?`${esc(T(S.t).name)}. Se levantó al menos un issue durante la prueba. Gracias por probar.`:`${esc(T(S.t).name)}. Todos los pasos funcionaron como se esperaba. Gracias por probar.`,1).replace('</div></div>','<br><br><a class="btn" onclick="go(\'sectors\')" style="color:#fff">Volver a los sectores</a> &nbsp; <a onclick="go(\'hist\')">Ver pruebas realizadas ›</a></div></div>')},
+hist(){const rs=myRuns();return sub('Pruebas realizadas',["go('sectors')",'Sectores'])+hero(`${rs.length} pruebas`,'Pruebas realizadas','')+`<main><div class="w"><div class="list">${rs.map(r=>{const t=T(r.t);return`<div class="row ${r.s}"><div class="x"><b>${esc(t?t.name:'Prueba eliminada')}</b><div class="s">${t?esc(t.sec.name)+' · ':''}${fd(r.d)}</div></div><span class="lab ${col[r.s]}">${ST_[r.s][0]}</span>${t?`<a onclick="start(${t.id})">Repetir ›</a>`:''}</div>`}).join('')||'<div class="empty">Aún no has realizado pruebas.</div>'}</div>${legend}</div></main>`},
+rep(){const t=T(S.t);return sub('Reportar issue',["sv('run')",'Volver a los pasos'])+hero(`${esc(t.name)} · Paso ${S.k+1}`,'Cuéntanos qué falló.','Se recomienda cargar una screenshot')+`<main><div class="w"><div class="card">
+<label>Título<em>Obligatorio</em><input id="it" oninput="chk()" placeholder="Ej. El botón «Entrar» no responde"></label>
+<div class="two"><label>Importancia<em>Obligatorio</em><select id="ii" onchange="chk()"><option value="">Elige una opción</option><option>Crítica</option><option>Alta</option><option>Media</option><option>Baja</option></select></label>
+<div><label>Foto <em style="display:inline">Opcional</em></label><button class="btn ol sm" style="margin-top:8px" onclick="$('#if').click()">Elegir imagen</button> <span id="fn" class="s"></span><input type="file" id="if" accept="image/*" onchange="$('#fn').textContent=this.files[0]?.name||''"></div></div>
+<label>Qué pasó<em>Obligatorio</em><textarea id="iw" oninput="chk()" placeholder="Describe lo que viste, paso a paso."></textarea></label>
+<label>Qué esperabas que pasara<em>Opcional</em><textarea id="ie" placeholder="El resultado correcto según el paso."></textarea></label>
+<p class="s" style="color:var(--m)">Se adjuntará automáticamente: ${esc(U.n)}, la hora del reporte y tu navegador (${esc(br())}).</p>
+<div class="foot" style="align-items:center"><span id="hint" style="color:var(--m);flex:1">Llena título, importancia y qué pasó para continuar.</span><button class="btn ol" onclick="sv('run')">Cancelar</button><button class="btn" id="isub" disabled onclick="sendIssue()">Levantar issue en GitHub</button></div></div></div></main>`},
+track(){const R=D.runs,c=s=>R.filter(r=>r.s==s).length,all=D.sectors.flatMap(s=>s.tests.map(t=>({...t,sec:s.name})));
+const tt=all.find(t=>t.id==S.tt)||all[0];
+const stats=`<div class="stats"><div class="card"><small>Realizadas</small><b>${R.length}</b></div><div class="card"><small>Exitosas</small><b class="g">${c('ok')}</b></div><div class="card"><small>Con issues</small><b class="o">${c('issue')}</b></div><div class="card"><small>No completadas</small><b class="r">${c('fail')}</b></div></div>`;
+if(!tt)return sub('Seguimiento')+hero('Tablero de DEV','Seguimiento de pruebas','')+`<main><div class="w">${stats}<div class="empty">Sin pruebas todavía.</div></div></main>`;
+const tester=Object.values(D.users).filter(u=>u.t=='TESTER'&&u.g.includes(tt.tag)).length,rr=R.filter(r=>r.t==tt.id).sort((a,b)=>b.d.localeCompare(a.d)),nu=new Set(rr.map(r=>r.u)).size;
+const cnt=(id,s)=>R.filter(r=>r.t==id&&(!s||r.s==s)).length;
+return sub('Seguimiento')+hero('Tablero de DEV','Seguimiento de pruebas','')+`<main><div class="w">${stats}
+<div class="foot" style="align-items:flex-end;margin-bottom:12px"><div><small style="color:var(--m);font-weight:600">Detalle por prueba</small><h2 style="margin:2px 0;font-size:26px">${esc(tt.name)}</h2><div style="color:var(--m)">${nu} de ${tester} usuario${tester==1?'':'s'} con acceso la${nu==1?'':'s'} han realizado</div></div><div style="margin-left:auto;min-width:240px"><b>Cambiar prueba</b><select onchange="S.tt=+this.value;render()">${all.map(t=>`<option value="${t.id}" ${t.id==tt.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div></div>
+<div class="tw"><table><tr><th>Usuario</th><th>Tipo</th><th>Estado</th><th>Fecha</th></tr>${rr.map(r=>{const u=D.users[r.u];return`<tr><td>${esc(u.n)}</td><td>${u.t}</td><td class="lab ${col[r.s]}">${ST_[r.s][0]}</td><td>${fd(r.d)}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">Nadie la ha realizado aún.</td></tr>'}</table></div>
+<small style="color:var(--m);font-weight:600">Todas las pruebas · selecciona una para ver su detalle</small><div class="tw" style="margin-top:12px"><table><tr><th>Prueba</th><th>Sector</th><th>Realizadas</th><th>Exitosas</th><th>Con issue</th><th>No completadas</th></tr>${all.map(t=>`<tr class="pick" onclick="S.tt=${t.id};render();scrollTo(0,200)"><td><b>${esc(t.name)}</b></td><td>${esc(t.sec)}</td><td>${cnt(t.id)}</td><td class="g">${cnt(t.id,'ok')}</td><td class="o">${cnt(t.id,'issue')}</td><td class="r">${cnt(t.id,'fail')}</td></tr>`).join('')}</table></div></div></main>`},
+issues(){return sub('Issues')+hero('Tablero de DEV','Issues levantadas','')+`<main><div class="w">${D.issues.map(i=>`<div class="card issue-c"><div><span class="badge ${i.imp=='Crítica'?'cr':i.imp=='Alta'?'al':'me'}">${i.imp}</span></div><div style="flex:1;min-width:0"><h3>#${i.id} · ${esc(i.title)}</h3><div class="s" style="color:var(--m)">${esc(i.test)} · Paso ${i.step}${i.foto?' · con foto':''}</div><p style="margin:6px 0;color:var(--t)">${esc(i.what)}</p>${i.exp?`<div style="color:var(--m)">Esperado: ${esc(i.exp)}</div>`:''}<div class="meta"><span>Levantada por <b style="color:var(--t)">${esc(i.u)}</b></span><span>${fd(i.d)}</span><span>${esc(i.br)}</span><a href="https://github.com/fileyapp2026/dev/issues/${i.id}" target="_blank" rel="noopener">Ver en GitHub ↗</a></div></div></div>`).join('')||'<div class="empty">Sin issues todavía.</div>'}</div></main>`},
+admin(){const at=S.at||'sec',tabs=`<div class="tabs">${[['sec','Sectores y pruebas'],['tags','Tags'],['gh','Importar de GitHub']].map(([k,n])=>`<a class="${at==k?'on':''}" onclick="S.at='${k}';render()">${n}</a>`).join('')}</div>`;
+const tg=D.tags;let body='';
+if(at=='sec')body=`<div class="card"><h2>Nuevo sector</h2><div class="two"><label>Nombre<input id="sn" placeholder="Ej. Búsqueda"></label><label>Tag<select id="st">${tg.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label></div><label>Descripción<input id="sd" placeholder="Qué cubren sus pruebas"></label><br><button class="btn sm" onclick="addSector()">Crear sector</button></div>`+D.sectors.map(s=>`<div class="card"><div class="srow" style="border:0;padding-top:0"><h2 style="margin:0;flex:1">${esc(s.name)}</h2><span class="pill">${esc(s.tag)}</span><a onclick="renSector(${s.id})">Cambiar</a><a class="del" onclick="delSector(${s.id})">Borrar</a></div>${s.tests.map(t=>`<div class="srow"><div><b>${esc(t.name)}</b><br><small>${stp(t).length} pasos${t.gh?' · Importada desde GitHub':''}</small></div><span class="pill">${esc(t.tag)}</span><a onclick="renTest(${t.id})">Cambiar</a><a class="del" onclick="delTest(${t.id})">Borrar</a></div>`).join('')||'<div class="srow"><small>Sin pruebas todavía.</small></div>'}<div class="srow"><a onclick="addTest(${s.id})">+ Nueva prueba</a></div></div>`).join('');
+if(at=='tags')body=`<div class="card"><h2>Tags de testers</h2><p style="margin-bottom:0">Cada tester solo ve los sectores y preguntas con sus tags.</p>${Object.entries(D.users).filter(([i,u])=>u.t=='TESTER').map(([i,u])=>`<div class="tr"><b>${esc(u.n)}</b>${tg.map((t,j)=>`<button class="chip ${u.g.includes(t)?'on':''}" onclick="togTag('${i}',${j})">${esc(t)}</button>`).join('')}</div>`).join('')}</div>
+<div class="card"><h2>Tags de pruebas</h2>${D.sectors.flatMap(s=>s.tests.map(t=>`<div class="srow"><div>${esc(t.name)}<br><small>${esc(s.name)}</small></div><select style="max-width:240px" onchange="setTag(${t.id},this.selectedIndex)">${tg.map(g=>`<option ${g==t.tag?'selected':''}>${esc(g)}</option>`).join('')}</select></div>`)).join('')}</div>
+<div class="card"><h2>Nuevo tag</h2><div class="foot" style="align-items:center"><input id="nt" placeholder="Ej. Búsqueda"><button class="btn sm" onclick="newTag()">Crear tag</button></div><p style="margin:12px 0 0">Tags actuales: ${tg.map(esc).join(', ')}.</p></div>`;
+if(at=='gh')body=`<div class="card"><h2>Crear pruebas desde GitHub</h2><p>Añadir un archivo del repositorio para automáticamente crear una prueba.</p><label>Repositorio<input id="repo" value="fileyapp2026/dev"></label><br><button class="btn" onclick="gh()">Generar prueba</button></div>`;
+return sub('Administración')+hero('Tablero de DEV','Administración','').replace('</div></div>',tabs+'</div></div>')+`<main><div class="w">${body}</div></main>`}
+};
+function login(){return hero('FILEY','SIMPLE QA','Pruebas de QA para la FILEY APP, por favor ingrese sus datos de acceso',1)+`<main><div class="w" style="max-width:520px"><div class="card"><h2>Inicia sesión</h2><label>Usuario<input id="lu" autocomplete="username"></label><label>Contraseña<input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key=='Enter')doLogin()"></label><br><button class="btn" onclick="doLogin()">Iniciar sesión</button><div class="err" id="err"></div></div>
+<small style="color:var(--m);font-weight:600">Cuentas de demostración · pulsa una para llenar el formulario</small>${Object.entries(D.users).map(([i,u])=>`<div class="acc" onclick="$('#lu').value='${i}';$('#lp').value='${u.p}'"><b>${i}</b> / ${u.p}<span>${u.t?u.t+' · '+(u.t=='DEV'?'Ve todo y administra':u.g.length?'Tags: '+esc(u.g.join(', ')):'Sin sectores asignados'):'— · Cuenta sin tipo válido'}</span></div>`).join('')}</div></main>`}
+function doLogin(){const i=$('#lu').value.trim().toLowerCase(),u=D.users[i];
+if(!u||u.p!==$('#lp').value){$('#err').textContent='Usuario o contraseña incorrectos.';return}
+if(!u.t){$('#err').textContent='Esta cuenta no tiene un tipo válido. Contacta a un administrador.';return}
+U=Object.assign({id:i},u);S={v:'sectors'};render()}
+function render(){const a=$('#app');if(!U){a.innerHTML=login();return}
+if(U.id&&D.users[U.id])U=Object.assign({id:U.id},D.users[U.id]);
+const m={sector:'sectors',run:'sectors',done:'sectors',rep:'sectors'};a.innerHTML=nav(m[S.v]||S.v)+V[S.v]()}
+function start(id){S.t=id;S.k=0;S.flag=0;S.v='run';render();scrollTo(0,0)}
+function complete(){act(()=>{S.k++;if(S.k>=stp(T(S.t)).length){D.runs.push({u:U.id,t:S.t,s:S.flag?'issue':'ok',d:new Date().toISOString()});S.v='done'}})}
+function chk(){const ok=$('#it').value.trim()&&$('#ii').value&&$('#iw').value.trim();$('#isub').disabled=!ok;$('#hint').style.visibility=ok?'hidden':'visible'}
+function sendIssue(){const t=T(S.t);act(()=>{D.issues.unshift({id:D.iid++,imp:$('#ii').value,title:$('#it').value.trim(),test:t.name,step:S.k+1,foto:$('#if').files.length?1:0,what:$('#iw').value.trim(),exp:$('#ie').value.trim(),u:U.n,d:new Date().toISOString(),br:br()});S.flag=1;S.v='run'});toast('Issue levantado en GitHub (demo)')}
+function addSector(){const n=$('#sn').value.trim();if(!n){toast('Escribe un nombre para el sector.');return}act(()=>D.sectors.push({id:D.nid++,name:n,tag:$('#st').value,d:$('#sd').value.trim(),tests:[]}))}
+function renSector(id){const s=D.sectors.find(x=>x.id==id),n=prompt('Nuevo nombre del sector',s.name);if(n&&n.trim())act(()=>s.name=n.trim())}
+function delSector(id){if(confirm('¿Borrar este sector y sus pruebas?'))act(()=>D.sectors=D.sectors.filter(s=>s.id!=id))}
+function addTest(id){const s=D.sectors.find(x=>x.id==id),n=prompt('Nombre de la nueva prueba');if(n&&n.trim())act(()=>s.tests.push({id:D.nid++,name:n.trim(),tag:s.tag,n:4}))}
+function renTest(id){const t=T(id),r=D.sectors.flatMap(s=>s.tests).find(x=>x.id==id),n=prompt('Nuevo nombre de la prueba',t.name);if(n&&n.trim())act(()=>r.name=n.trim())}
+function delTest(id){if(confirm('¿Borrar esta prueba?'))act(()=>D.sectors.forEach(s=>s.tests=s.tests.filter(t=>t.id!=id)))}
+function togTag(u,j){act(()=>{const g=D.users[u].g,t=D.tags[j],i=g.indexOf(t);i<0?g.push(t):g.splice(i,1)})}
+function setTag(id,j){act(()=>D.sectors.forEach(s=>s.tests.forEach(t=>{if(t.id==id)t.tag=D.tags[j]})))}
+function newTag(){const n=$('#nt').value.trim();if(!n||D.tags.includes(n)){toast('Escribe un tag nuevo.');return}act(()=>D.tags.push(n))}
+function gh(){const r=$('#repo').value.trim();if(!/^[\w.-]+\/[\w.-]+$/.test(r)){toast('Usa el formato dueño/repositorio.');return}
+const s=D.sectors[0];if(!s){toast('Crea un sector primero.');return}act(()=>{s.tests.push({id:D.nid++,name:'Prueba importada de '+r.split('/')[1],tag:s.tag,n:5,gh:1});S.at='sec'});toast('Prueba generada en «'+s.name+'»')}
+render();
+</script></body></html>

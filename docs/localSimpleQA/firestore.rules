@@ -1,0 +1,113 @@
+rules_version = '2';
+
+// SimpleQA · reglas de Cloud Firestore
+// Requiere Authentication › Anónimo habilitado: la app inicia una sesión anónima
+// antes de leer o escribir. El rol DEV/TESTER se valida en la app contra users/{username};
+// estas reglas validan la FORMA de los datos y bloquean clientes no autenticados.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function d() { return request.resource.data; }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function req(v, max) { return str(v, max) && v.size() > 0; }
+    function optStr(f, max) { return !(f in d()) || str(d()[f], max); }
+
+    // users/{username}: { name, password, role: 'DEV' | 'TESTER' | null, tags: string[] }
+    match /users/{username} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && d().keys().hasAll(['name', 'password', 'role', 'tags'])
+        && d().keys().hasOnly(['name', 'password', 'role', 'tags'])
+        && req(d().name, 120)
+        && req(d().password, 200)
+        && (d().role == null || d().role in ['DEV', 'TESTER'])
+        && d().tags is list && d().tags.size() <= 50;
+      allow delete: if false;
+    }
+
+    // config/tags: { list: string[] } · config/github: { repo, token }
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && (
+        (docId == 'tags'
+          && d().keys().hasOnly(['list'])
+          && d().list is list && d().list.size() <= 200)
+        || (docId == 'github'
+          && d().keys().hasOnly(['repo', 'token'])
+          && str(d().repo, 200) && str(d().token, 400))
+      );
+      allow delete: if false;
+    }
+
+    // sectors/{sectorId}: { name, tag, description, createdAt }
+    match /sectors/{sectorId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && d().keys().hasAll(['name', 'tag', 'description', 'createdAt'])
+        && d().keys().hasOnly(['name', 'tag', 'description', 'createdAt'])
+        && req(d().name, 120) && req(d().tag, 60)
+        && str(d().description, 500) && str(d().createdAt, 40);
+      allow delete: if signedIn();
+    }
+
+    // tests/{testId}: { sectorId, name, tag, fromGitHub, steps: string[], createdAt, source? }
+    match /tests/{testId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && d().keys().hasAll(['sectorId', 'name', 'tag', 'fromGitHub', 'steps', 'createdAt'])
+        && d().keys().hasOnly(['sectorId', 'name', 'tag', 'fromGitHub', 'steps', 'createdAt', 'source'])
+        && req(d().sectorId, 100) && req(d().name, 200) && req(d().tag, 60)
+        && d().fromGitHub is bool
+        && d().steps is list && d().steps.size() > 0 && d().steps.size() <= 100
+        && str(d().createdAt, 40)
+        && optStr('source', 500);
+      allow delete: if signedIn();
+    }
+
+    // runs/{runId}: { userId, testId, sectorId, status: 'ok' | 'issue' | 'fail', date, testName }
+    // update se permite solo para que un reintento con el mismo id sea idempotente.
+    match /runs/{runId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && d().keys().hasAll(['userId', 'testId', 'sectorId', 'status', 'date'])
+        && d().keys().hasOnly(['userId', 'testId', 'sectorId', 'status', 'date', 'testName'])
+        && req(d().userId, 100) && req(d().testId, 100) && str(d().sectorId, 100)
+        && d().status in ['ok', 'issue', 'fail']
+        && req(d().date, 40)
+        && optStr('testName', 200);
+      allow delete: if false;
+    }
+
+    // progress/{userId}__{testId}: avance de pasos guardado (RF-006)
+    match /progress/{progressId} {
+      allow read, delete: if signedIn();
+      allow create, update: if signedIn()
+        && d().keys().hasAll(['userId', 'testId', 'k', 'flag', 'updatedAt'])
+        && d().keys().hasOnly(['userId', 'testId', 'k', 'flag', 'updatedAt'])
+        && progressId == d().userId + '__' + d().testId
+        && d().k is int && d().k >= 0
+        && d().flag in [0, 1]
+        && str(d().updatedAt, 40);
+    }
+
+    // issues/{issueId}
+    match /issues/{issueId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn()
+        && d().keys().hasAll(['importance', 'title', 'testName', 'stepNumber', 'whatHappened', 'userName', 'userId', 'date', 'browser'])
+        && d().keys().hasOnly(['number', 'importance', 'title', 'testName', 'testId', 'stepNumber', 'photoUrl',
+                               'whatHappened', 'expected', 'userName', 'userId', 'date', 'browser', 'githubUrl'])
+        && d().importance in ['Crítica', 'Alta', 'Media', 'Baja']
+        && req(d().title, 200)
+        && req(d().whatHappened, 5000)
+        && d().stepNumber is int
+        && (!('number' in d()) || d().number == null || d().number is int)
+        && optStr('photoUrl', 2000)
+        && optStr('githubUrl', 500)
+        && optStr('expected', 3000)
+        && req(d().userName, 120) && req(d().date, 40) && str(d().browser, 120);
+      allow delete: if false;
+    }
+  }
+}
